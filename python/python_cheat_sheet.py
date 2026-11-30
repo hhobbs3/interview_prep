@@ -38,6 +38,15 @@ print("\nNote: {} creates a dict, not a set")
 print("Type of {}:", type({}))
 print()
 
+print("=== BITWISE OPERATORS ===")
+print("AND: 5 & 3 = 0101 & 0011 =", 5 & 3)
+print("OR: 5 | 3 = 0101 | 0011 =", 5 | 3)
+print("XOR: 5 ^ 3 = 0101 ^ 0011 =", 5 ^ 3)
+print("NOT: ~5 = ~0101 =", ~5)
+print("Left shift: 5 << 1 = 0101 << 1 =", 5 << 1)
+print("Right shift: 5 >> 1 = 0101 >> 1 =", 5 >> 1)
+print()
+
 print("=== LISTS ===")
 nums = [1, 2, 3]
 nums.append(4)

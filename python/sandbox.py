@@ -69,7 +69,7 @@ def isValidParentheses(s: str) -> bool:
     for c in s:
         if c in compare.values():          # opening bracket
             stack.append(c)
-        elif c in compare:                 # closing bracket
+        elif c in compare:                 # Characters differ – compute edit distance from delete, insert, replaceclosing bracket
             if not stack or stack[-1] != compare[c]:
                 return False
             stack.pop()
@@ -209,9 +209,70 @@ def combinationSum(candidates: list[int], target: int) -> list[list[int]]:
     make_combination(0, [], 0)
     return combinations
 
+def fractionToDecimal(numerator: int, denominator: int) -> str:
+    i = numerator // denominator
+    f = numerator / denominator
+    if i == f:
+        return str(i)
+    else:
+        return str(f) # incomplete
+
+def minDistance(word1: str, word2: str) -> int:
+    
+    def edit_word(word1: str, word2: str, distance: int) -> int:
+        word_long = max([word1, word2], key=len)
+        word_short = min([word2, word1], key=len)
+        
+        print(word_long)
+        print(word_short)
+        print('----')
+        min_distance = None
+        if word_long == word_short:
+            return distance
+        if len(word_short) == 0:
+            return distance + len(word_long)
+        if word_long[0] == word_short[0]:
+            no_change = edit_word(word_long[1:], word_short[1:], distance)
+            min_distance = no_change
+        else:
+            delete_one_char = edit_word(word_long[1:], word_short, distance + 1)
+            change_one_char = edit_word(word_long[1:], word_short[1:], distance + 1)
+            min_distance = min(delete_one_char, change_one_char)
+        return min_distance
+    return edit_word(word1, word2, 0)
+
+# Levenshtein distance algorithm
+def minDistance2(word1, word2):
+    """Dynamic programming solution"""
+    row = len(word1) # row
+    col = len(word2) # col
+    # make 0ed out table of size (row+1) x (col+1)
+    table = [[0] * (col + 1) for _ in range(row + 1)]
+
+    # number rows and columns headers
+    for r in range(row + 1):
+        table[r][0] = r
+    for c in range(col + 1):
+        table[0][c] = c
+
+    for r in range(1, row + 1):
+        for c in range(1, col + 1): 
+            if word1[r - 1] == word2[c - 1]:
+                # Characters match → the longest common subsequence (LCS) length
+                # at this point is the same as the LCS length one step up‑left.
+                table[r][c] = table[r - 1][c - 1]
+            else:
+                # Characters differ – compute edit distance from delete, insert, replace
+                delete = table[r - 1][c] # up in table
+                insert = table[r][c - 1] # left in table
+                replace = table[r - 1][c - 1] # diagonal in table
+                table[r][c] = 1 + min(delete, insert, replace)
+    return table[-1][-1]
+
 def main():
     """Main function"""
-    s = combinationSum([2, 3, 6, 7], 7)
+    s = minDistance2('horse', 'ros')
+    s = minDistance2('trinitrophenylmethylnitramine', 'dinitrophenylhydrazine')
 
     print(s)
 
