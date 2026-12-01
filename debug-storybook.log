@@ -1,0 +1,16 @@
+[14:21:58.790] [INFO] storybook v11.0.0
+[14:21:58.798] [WARN] Multiple main files found in your configDir (C:\Users\harle\Documents\Dev\interview_prep\React\.storybook).
+Storybook will use the first one found and ignore the others. Please remove the extra files.
+[14:21:58.827] [ERROR] SB_CORE-COMMON_0002 (InvalidFrameworkNameError): Invalid value of '@storybook/react' in the 'framework' field of Storybook config.
+
+Please run 'npx storybook automigrate' to automatically fix your config.
+
+More info: https://github.com/storybookjs/storybook/blob/next/MIGRATION.md#new-framework-api
+
+    at validateFrameworkName (file:///C:/Users/harle/AppData/Local/npm-cache/_npx/6fe9a9991b157df1/node_modules/storybook/dist/_node-chunks/chunk-OZL7JNF2.js:8231:11)
+    at buildDevStandalone (file:///C:/Users/harle/AppData/Local/npm-cache/_npx/6fe9a9991b157df1/node_modules/storybook/dist/core-server/index.js:6558:3)
+    at async withTelemetry (file:///C:/Users/harle/AppData/Local/npm-cache/_npx/6fe9a9991b157df1/node_modules/storybook/dist/_node-chunks/chunk-RU5W6DWS.js:3966:12)
+    at async dev (file:///C:/Users/harle/AppData/Local/npm-cache/_npx/6fe9a9991b157df1/node_modules/storybook/dist/bin/core.js:4171:3)
+    at async _Command.<anonymous> (file:///C:/Users/harle/AppData/Local/npm-cache/_npx/6fe9a9991b157df1/node_modules/storybook/dist/bin/core.js:4243:3)
+[14:21:58.828] [WARN] Broken build, fix the error above.
+You may need to refresh the browser.
