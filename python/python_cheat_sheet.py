@@ -42,7 +42,7 @@ print("=== BITWISE OPERATORS ===")
 print("AND: 5 & 3 = 0101 & 0011 =", 5 & 3)
 print("OR: 5 | 3 = 0101 | 0011 =", 5 | 3)
 print("XOR: 5 ^ 3 = 0101 ^ 0011 =", 5 ^ 3)
-print("NOT: ~5 = ~0101 =", ~5)
+print("NOT: ~5 = ~0101 =", ~5) # ~n is essentially (n + 1) * -1
 print("Left shift: 5 << 1 = 0101 << 1 =", 5 << 1)
 print("Right shift: 5 >> 1 = 0101 >> 1 =", 5 >> 1)
 print()
@@ -132,6 +132,11 @@ print("Sorted reverse:", sorted_nums)
 pairs = [(1, 3), (2, 1), (4, 2)]
 pairs.sort(key=lambda x: x[1])
 print("Sorted by second value:", pairs)
+
+# Sort by length of string
+strings = ["apple", "banana", "kiwi"]
+strings.sort(key=len)
+print("Sorted by length:", strings)
 print()
 
 
