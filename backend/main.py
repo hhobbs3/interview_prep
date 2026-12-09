@@ -1,7 +1,10 @@
-from fastapi import FastAPI
+import json
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from strawberry.fastapi import GraphQLRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 import ollama
 from schema import schema as schema_obj
 
@@ -33,36 +36,76 @@ tools = [
     }
 ]
 
+class TranscriptMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
 class ChatRequest(BaseModel):
-    message: str
+    messages: list[TranscriptMessage]
+
+    @model_validator(mode="after")
+    def ends_with_user_turn(self):
+        if not self.messages:
+            raise ValueError("messages must include the new user turn")
+        if self.messages[-1].role != "user":
+            raise ValueError("the last message must be from the user")
+        if not self.messages[-1].content.strip():
+            raise ValueError("the user message is empty")
+        return self
+
+def interpret_click_times(arguments):
+    """Return (times, error message). A non-integer or unreadable payload is an error."""
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except json.JSONDecodeError:
+            return None, "Could not read the click_counter_button arguments."
+    if not isinstance(arguments, dict):
+        return None, "click_counter_button arguments must be an object."
+    times = arguments.get("times")
+    if isinstance(times, bool) or not isinstance(times, int):
+        return None, "click_counter_button requires an integer times."
+    if times < 0:
+        return None, "click_counter_button times must be zero or greater."
+    return times, None
+
+def actions_from_tool_calls(tool_calls):
+    actions = []
+    click_times = []
+    for tool in tool_calls or []:
+        function = tool.get("function") or {}
+        name = function.get("name")
+        if name != "click_counter_button":
+            actions.append({"type": "ERROR", "message": f"Unknown tool: {name}."})
+            continue
+        times, error = interpret_click_times(function.get("arguments"))
+        if error:
+            actions.append({"type": "ERROR", "message": error})
+            continue
+        click_times.append(times)
+        actions.append({"type": "CLICK_BUTTON", "times": times})
+    reply = None
+    if click_times:
+        total = sum(click_times)
+        reply = f"Clicking the button {total} time(s)."
+    return reply, actions
 
 @app.post("/chat")
 async def chat_endpoint(req: ChatRequest):
     try:
         response = ollama.chat(
             model="qwen3-coder:30b",
-            messages=[{"role": "user", "content": req.message}],
+            messages=[{"role": message.role, "content": message.content} for message in req.messages],
             tools=tools,
         )
     except Exception as e:
-        from fastapi import HTTPException
         raise HTTPException(status_code=500, detail=str(e))
 
-    actions = []
-    reply_text = response["message"].get("content", "")
-
-    if response["message"].get("tool_calls"):
-        for tool in response["message"]["tool_calls"]:
-            if tool["function"]["name"] == "click_counter_button":
-                args = tool["function"]["arguments"]
-                try:
-                    import json as _json
-                    parsed = _json.loads(args)
-                except Exception:
-                    parsed = {"times": 1}
-                times = parsed.get("times", 1)
-                actions.append({"type": "CLICK_BUTTON", "times": times})
-                reply_text = f"Clicking the button {times} time(s)."
+    message = response["message"]
+    reply_text = message.get("content") or ""
+    click_reply, actions = actions_from_tool_calls(message.get("tool_calls"))
+    if click_reply:
+        reply_text = click_reply
 
     return {"reply": reply_text, "actions": actions}
 

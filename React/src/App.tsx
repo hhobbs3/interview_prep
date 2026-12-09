@@ -3,35 +3,65 @@ import heroImg from './assets/hero.png'
 import reactLogo from './assets/react.svg'
 import viteLogo from './assets/vite.svg'
 import './App.css'
-import Button from './hui/Button/Button'
+import Button from './hui/Button'
+import { ChatTranscript, type TranscriptEntry } from './hui/ChatTranscript'
+
+function chatFailureMessage(body: unknown, fallback: string) {
+  if (body && typeof body === 'object' && 'detail' in body) {
+    const detail = (body as { detail: unknown }).detail
+    if (typeof detail === 'string' && detail.trim()) return detail
+  }
+  return fallback
+}
 
 function App() {
   const [counter, setCounter] = useState(0)
-  // New state for the LLM greeting
-  const [hello, setHello] = useState('')
-// Function to click the counter button programmatically
-const handleButtonClick = (times: number = 1) => setCounter((prev) => prev + times)
-const [messages, setMessages] = useState<Array<{ user: string; bot: string }>>([]);
-const [input, setInput] = useState('')
-const sendMessage = async () => {
-    if (!input.trim()) return;
-    const res = await fetch('http://localhost:8000/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: input })
-    });
-    const data = await res.json();
-    // Execute any UI actions returned by the AI
-    if (data.actions) {
-      data.actions.forEach((action) => {
-        if (action.type === 'CLICK_BUTTON') {
-          handleButtonClick(action.times);
+  const handleButtonClick = (times: number = 1) => setCounter((prev) => prev + times)
+  const [messages, setMessages] = useState<TranscriptEntry[]>([])
+  const [input, setInput] = useState('')
+  const [sending, setSending] = useState(false)
+  const sendMessage = async () => {
+    const draft = input.trim()
+    if (!draft || sending) return
+    const history = messages
+      .filter((entry) => entry.role === 'user' || entry.role === 'assistant')
+      .map((entry) => ({ role: entry.role, content: entry.content }))
+    setSending(true)
+    try {
+      const res = await fetch('/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [...history, { role: 'user', content: draft }] }),
+      })
+      const body: unknown = await res.json().catch(() => null)
+      if (!res.ok || !body || typeof body !== 'object') {
+        setMessages((prev) => [
+          ...prev,
+          { role: 'error', content: `Chat failed: ${chatFailureMessage(body, res.statusText || 'request failed')}` },
+        ])
+        return
+      }
+      const data = body as { reply?: string; actions?: Array<{ type?: string; times?: number; message?: string }> }
+      for (const action of data.actions ?? []) {
+        if (action.type === 'CLICK_BUTTON' && typeof action.times === 'number') {
+          handleButtonClick(action.times)
         }
-      });
+      }
+      const errors = (data.actions ?? []).filter((action) => action.type === 'ERROR' && action.message)
+      setMessages((prev) => [
+        ...prev,
+        { role: 'user', content: draft },
+        { role: 'assistant', content: data.reply ?? '' },
+        ...errors.map((action) => ({ role: 'error' as const, content: action.message as string })),
+      ])
+      setInput('')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'request failed'
+      setMessages((prev) => [...prev, { role: 'error', content: `Chat failed: ${message}` }])
+    } finally {
+      setSending(false)
     }
-    setMessages([...messages, { user: input, bot: data.reply }]);
-    setInput('');
-  };
+  }
 
   return (
     <>
@@ -58,7 +88,7 @@ const sendMessage = async () => {
           className="counter"
           onClick={async () => {
             try {
-              const res = await fetch('http://localhost:8000/api/counter')
+              const res = await fetch('/api/counter')
               const data = await res.json()
               setCounter(data.counter)
             } catch (e) {
@@ -74,7 +104,7 @@ const sendMessage = async () => {
           className="counter"
           onClick={async () => {
             try {
-              const res = await fetch('http://localhost:8000/api/counter', {
+              const res = await fetch('/api/counter', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ amount: 1 }),
@@ -95,17 +125,17 @@ const sendMessage = async () => {
         <section id="chat-ui">
           <div>
             <h2>Chat with AI</h2>
-            <div style={{border:'1px solid #ccc',padding:'8px',maxHeight:'200px',overflowY:'auto'}}>
-              {messages.map((m, i) => (
-                <p key={i}><strong>You:</strong> {m.user} <br /><strong>AI:</strong> {m.bot}</p>
-              ))}
-            </div>
+            <ChatTranscript entries={messages} />
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') sendMessage()
+              }}
               placeholder="Type a message"
+              aria-label="Message"
             />
-            <Button onClick={sendMessage}>Send</Button>
+            <Button onClick={sendMessage} disabled={sending}>Send</Button>
           </div>
         </section>
 

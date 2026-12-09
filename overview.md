@@ -76,21 +76,21 @@ flowchart LR
   UI -->|"GraphQL /graphql"| API
 ```
 
-The Vite dev server proxies `/api` to `http://localhost:8000` (`React/vite.config.ts`). Current fetches in `App.tsx` use absolute `http://localhost:8000/...` URLs, so that proxy is unused. CORS on the API allows every origin.
+The Vite dev server proxies `/api` and `/chat` to `http://localhost:8000` (`React/vite.config.ts`). The UI calls those relative paths. CORS on the API allows every origin.
 
 ### Chat contract
 
-`POST /chat` body: `{ "message": string }`.
+`POST /chat` body: `{ "messages": [{ "role": "user" | "assistant", "content": string }] }`. The last message must be a non-empty user turn. The frontend sends the successful transcript plus the new draft, and leaves error rows out of the payload.
 
-Response: `{ "reply": string, "actions": [{ "type": "CLICK_BUTTON", "times": number }] }`.
+Response: `{ "reply": string, "actions": [...] }`. An action is `{ "type": "CLICK_BUTTON", "times": number }` or `{ "type": "ERROR", "message": string }`.
 
-The only tool registered with Ollama is `click_counter_button` with a required integer `times`. If the model returns that tool call, the backend appends one `CLICK_BUTTON` action and replaces the reply text with `Clicking the button N time(s).` Argument parsing expects a JSON string; a parse failure becomes `{ times: 1 }`.
+The only tool registered with Ollama is `click_counter_button` with a required integer `times`. Arguments may be a JSON object or a JSON string. A valid call appends `CLICK_BUTTON` and replaces the reply text with `Clicking the button N time(s).` A missing, non-integer, or unreadable `times`, and any other tool name, appends an `ERROR` action and does not click.
 
-The frontend applies `CLICK_BUTTON` before appending the user/bot pair to the message list. Empty input is ignored. There is no error UI if `/chat` fails.
+The frontend applies `CLICK_BUTTON` before appending the user and assistant rows. `ERROR` actions are extra transcript rows. A failed `/chat` or network error appends one error row and leaves the draft in the input. Empty input is ignored.
 
 ## Backend
 
-Entry point: `backend/main.py`. No `requirements.txt`. Imports in use: FastAPI, Strawberry, Pydantic, the `ollama` client, and `redis` (via `counter.py` and `schema.py`).
+Entry point: `backend/main.py`. `backend/requirements.txt` pins FastAPI, Strawberry, Pydantic, the `ollama` client, Redis, and Uvicorn. `redis` is imported by `counter.py` and `schema.py`.
 
 | Route | Behavior |
 | --- | --- |
@@ -117,15 +117,14 @@ Vite + React 18 + TypeScript. App code is under `React/src/`. Tailwind is listed
 | --- | --- |
 | `React/index.html` | Mounts `#root`, loads `src/main.tsx`. Title is `react`. |
 | `React/src/main.tsx` | `createRoot` + `StrictMode` around `App`. |
-| `React/src/App.tsx` | The whole product UI: hero, three counter buttons, chat, Vite template docs/social links. |
+| `React/src/App.tsx` | The whole product UI: hero, three counter buttons, chat, Vite template docs/social links. Chat posts the transcript to `/chat` and renders `ChatTranscript`. |
 | `React/src/hui/Button.tsx` | App button. Forwards `children`, `onClick`, `type`, `disabled`, `className`, `style` to `<button>`. Default export. |
+| `React/src/hui/ChatTranscript.tsx` | Renders chat rows. An `error` row is an alert. Stories cover empty, a conversation, and a failure. |
 | `React/src/hui/index.ts` | Re-exports that button. Comment points at `npm run storybook`. |
 | `React/src/App.css`, `index.css` | Layout and theme tokens for the Vite starter shell. |
 | `React/vite.config.ts` | React plugin and the unused `/api` proxy. |
 
-`App.tsx` imports `./hui/Button/Button`. The component file on disk is `React/src/hui/Button.tsx`. There is no `hui/Button/Button` module.
-
-`App.tsx` also declares `hello` state and never reads or sets it.
+`App.tsx` imports `./hui/Button`.
 
 Scripts in `React/package.json`: `dev`, `build` (`tsc -b && vite build`), `lint` (oxlint), `preview`, `storybook`, `build-storybook`, `preview-storybook`.
 
@@ -153,7 +152,7 @@ UI changes in this repo are expected to follow `AGENTS.md`: look up existing com
 
 ## Editing notes
 
-- Add a new UI action by defining an Ollama tool in `backend/main.py`, mapping it to an `actions[]` entry, and handling that `action.type` inside `sendMessage` in `App.tsx`. Keep using the existing click handlers; the model does not touch the DOM.
+- Add a new UI action by defining an Ollama tool in `backend/main.py`, mapping it to an `actions[]` entry, and handling that `action.type` inside `sendMessage` in `App.tsx`. A bad tool payload returns an `ERROR` action. Keep using the existing click handlers; the model does not touch the DOM.
 - Counter persistence belongs in Redis (`counter.py` for REST, `schema.py` for GraphQL). Local clicks and chat clicks stay in React state unless you deliberately connect them.
 - REST and GraphQL each construct their own Redis client. Change host, port, db, or key in both places if those should stay aligned.
 - New visible components belong in `React/src/` (the `hui/` button is the in-app primitive). Storybook examples in `src/stories/` are a separate kit.

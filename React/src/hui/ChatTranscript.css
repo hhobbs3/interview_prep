@@ -1,0 +1,17 @@
+.chat-transcript {
+  border: 1px solid var(--border, #ccc);
+  padding: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  text-align: left;
+}
+
+.chat-error {
+  color: #b42318;
+}
+
+@media (prefers-color-scheme: dark) {
+  .chat-error {
+    color: #f0a8a8;
+  }
+}
