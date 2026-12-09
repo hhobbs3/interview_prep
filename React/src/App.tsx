@@ -3,6 +3,7 @@ import heroImg from './assets/hero.png'
 import reactLogo from './assets/react.svg'
 import viteLogo from './assets/vite.svg'
 import './App.css'
+import Button from './hui/Button/Button'
 
 function App() {
   const [counter, setCounter] = useState(0)
@@ -46,16 +47,14 @@ const sendMessage = async () => {
             Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
           </p>
         </div>
-        <button
-          type="button"
+        <Button
           className="counter"
           onClick={() => handleButtonClick()}
         >
           Count is {counter}
-        </button>
+        </Button>
         {/* New button that gets counter value */}
-        <button
-          type="button"
+        <Button
           className="counter"
           onClick={async () => {
             try {
@@ -69,10 +68,9 @@ const sendMessage = async () => {
           }}
         >
           Get Counter
-        </button>
+        </Button>
         {/* New button that increments counter */}
-        <button
-          type="button"
+        <Button
           className="counter"
           onClick={async () => {
             try {
@@ -90,7 +88,7 @@ const sendMessage = async () => {
           }}
         >
           Increment Counter
-        </button>
+        </Button>
         {/* Show the message returned from the backend */}
         {counter !== undefined && <p>Counter: {counter}</p>}
       </section>
@@ -107,7 +105,7 @@ const sendMessage = async () => {
               onChange={(e) => setInput(e.target.value)}
               placeholder="Type a message"
             />
-            <button onClick={sendMessage}>Send</button>
+            <Button onClick={sendMessage}>Send</Button>
           </div>
         </section>
 
