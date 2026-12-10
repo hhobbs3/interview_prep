@@ -1,4 +1,3 @@
-import json
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
@@ -6,7 +5,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from strawberry.fastapi import GraphQLRouter
 from pydantic import BaseModel, model_validator
 import ollama
+from registry import dispatch, tool_schemas
 from schema import schema as schema_obj
+
+MODEL = "qwen3-coder:30b"
+MAX_TOOL_ROUNDS = 4
 
 app = FastAPI()
 
@@ -17,24 +20,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Tool definitions for LLM
-tools = [
-    {
-        "type": "function",
-        "function": {
-            "name": "click_counter_button",
-            "description": "Clicks the counter button on the user's screen a specific number of times.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "times": {"type": "integer", "description": "Number of times to click the button"}
-                },
-                "required": ["times"],
-            },
-        },
-    }
-]
 
 class TranscriptMessage(BaseModel):
     role: Literal["user", "assistant"]
@@ -53,61 +38,63 @@ class ChatRequest(BaseModel):
             raise ValueError("the user message is empty")
         return self
 
-def interpret_click_times(arguments):
-    """Return (times, error message). A non-integer or unreadable payload is an error."""
-    if isinstance(arguments, str):
-        try:
-            arguments = json.loads(arguments)
-        except json.JSONDecodeError:
-            return None, "Could not read the click_counter_button arguments."
-    if not isinstance(arguments, dict):
-        return None, "click_counter_button arguments must be an object."
-    times = arguments.get("times")
-    if isinstance(times, bool) or not isinstance(times, int):
-        return None, "click_counter_button requires an integer times."
-    if times < 0:
-        return None, "click_counter_button times must be zero or greater."
-    return times, None
+def message_payload(message):
+    if isinstance(message, dict):
+        return message
+    if hasattr(message, "model_dump"):
+        return message.model_dump(exclude_none=True)
+    return message
 
-def actions_from_tool_calls(tool_calls):
+def run_tools(messages):
+    """Run registry tools. Data tools are reported back to the model. Clicks stay UI actions."""
     actions = []
-    click_times = []
-    for tool in tool_calls or []:
-        function = tool.get("function") or {}
-        name = function.get("name")
-        if name != "click_counter_button":
-            actions.append({"type": "ERROR", "message": f"Unknown tool: {name}."})
-            continue
-        times, error = interpret_click_times(function.get("arguments"))
-        if error:
-            actions.append({"type": "ERROR", "message": error})
-            continue
-        click_times.append(times)
-        actions.append({"type": "CLICK_BUTTON", "times": times})
-    reply = None
-    if click_times:
-        total = sum(click_times)
-        reply = f"Clicking the button {total} time(s)."
-    return reply, actions
+    saved_counter = None
+    include_saved = False
+    for _ in range(MAX_TOOL_ROUNDS):
+        response = ollama.chat(model=MODEL, messages=messages, tools=tool_schemas())
+        message = response["message"]
+        tool_calls = message.get("tool_calls") or []
+        if not tool_calls:
+            return (message.get("content") or ""), actions, include_saved, saved_counter
+
+        outcomes = []
+        for tool in tool_calls:
+            function = tool.get("function") or {}
+            name = function.get("name")
+            outcome = dispatch(name, function.get("arguments"))
+            outcomes.append((name, outcome))
+            actions.extend(outcome.actions)
+            if outcome.saved_counter is not None:
+                include_saved = True
+                saved_counter = outcome.saved_counter
+
+        if not any(outcome.data for _, outcome in outcomes):
+            reply = message.get("content") or ""
+            click_times = [outcome.click_times for _, outcome in outcomes if outcome.click_times is not None]
+            if click_times:
+                reply = f"Clicking the button {sum(click_times)} time(s)."
+            return reply, actions, include_saved, saved_counter
+
+        messages.append(message_payload(message))
+        for name, outcome in outcomes:
+            messages.append({"role": "tool", "content": outcome.content, "tool_name": name or ""})
+
+    reply = "The assistant asked for too many tool calls."
+    actions.append({"type": "ERROR", "message": reply})
+    return reply, actions, include_saved, saved_counter
 
 @app.post("/chat")
 async def chat_endpoint(req: ChatRequest):
+    messages = [{"role": message.role, "content": message.content} for message in req.messages]
     try:
-        response = ollama.chat(
-            model="qwen3-coder:30b",
-            messages=[{"role": message.role, "content": message.content} for message in req.messages],
-            tools=tools,
-        )
+        reply_text, actions, include_saved, saved_counter = run_tools(messages)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-    message = response["message"]
-    reply_text = message.get("content") or ""
-    click_reply, actions = actions_from_tool_calls(message.get("tool_calls"))
-    if click_reply:
-        reply_text = click_reply
-
-    return {"reply": reply_text, "actions": actions}
+    body = {"reply": reply_text, "actions": actions}
+    if include_saved:
+        body["savedCounter"] = saved_counter
+    return body
 
 @app.get("/api/counter")
 async def get_counter():

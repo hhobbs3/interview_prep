@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import heroImg from './assets/hero.png'
 import reactLogo from './assets/react.svg'
 import viteLogo from './assets/vite.svg'
 import './App.css'
 import Button from './hui/Button'
 import { ChatTranscript, type TranscriptEntry } from './hui/ChatTranscript'
+import { Counters } from './hui/Counters'
+import { applyUiActions, type UiAction } from './uiActions'
 
 function chatFailureMessage(body: unknown, fallback: string) {
   if (body && typeof body === 'object' && 'detail' in body) {
@@ -15,8 +17,43 @@ function chatFailureMessage(body: unknown, fallback: string) {
 }
 
 function App() {
-  const [counter, setCounter] = useState(0)
-  const handleButtonClick = (times: number = 1) => setCounter((prev) => prev + times)
+  const [localCount, setLocalCount] = useState(0)
+  const [savedCount, setSavedCount] = useState<number | null>(null)
+  const [savedError, setSavedError] = useState<string | null>(null)
+  const handleButtonClick = (times: number = 1) => setLocalCount((prev) => prev + times)
+  const refreshSaved = async () => {
+    try {
+      const res = await fetch('/api/counter')
+      const data = await res.json()
+      if (!res.ok || typeof data.counter !== 'number') {
+        throw new Error('Saved counter is unavailable.')
+      }
+      setSavedCount(data.counter)
+      setSavedError(null)
+    } catch (error) {
+      setSavedError(error instanceof Error ? error.message : 'Saved counter is unavailable.')
+    }
+  }
+  const incrementSaved = async () => {
+    try {
+      const res = await fetch('/api/counter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: 1 }),
+      })
+      const data = await res.json()
+      if (!res.ok || typeof data.counter !== 'number') {
+        throw new Error('Saved counter is unavailable.')
+      }
+      setSavedCount(data.counter)
+      setSavedError(null)
+    } catch (error) {
+      setSavedError(error instanceof Error ? error.message : 'Saved counter is unavailable.')
+    }
+  }
+  useEffect(() => {
+    void refreshSaved()
+  }, [])
   const [messages, setMessages] = useState<TranscriptEntry[]>([])
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
@@ -41,11 +78,15 @@ function App() {
         ])
         return
       }
-      const data = body as { reply?: string; actions?: Array<{ type?: string; times?: number; message?: string }> }
-      for (const action of data.actions ?? []) {
-        if (action.type === 'CLICK_BUTTON' && typeof action.times === 'number') {
-          handleButtonClick(action.times)
-        }
+      const data = body as {
+        reply?: string
+        actions?: UiAction[]
+        savedCounter?: number
+      }
+      applyUiActions(data.actions ?? [], { clickButton: handleButtonClick })
+      if (typeof data.savedCounter === 'number') {
+        setSavedCount(data.savedCounter)
+        setSavedError(null)
       }
       const errors = (data.actions ?? []).filter((action) => action.type === 'ERROR' && action.message)
       setMessages((prev) => [
@@ -77,50 +118,14 @@ function App() {
             Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
           </p>
         </div>
-        <Button
-          className="counter"
-          onClick={() => handleButtonClick()}
-        >
-          Count is {counter}
-        </Button>
-        {/* New button that gets counter value */}
-        <Button
-          className="counter"
-          onClick={async () => {
-            try {
-              const res = await fetch('/api/counter')
-              const data = await res.json()
-              setCounter(data.counter)
-            } catch (e) {
-              console.error(e)
-              setCounter(0)
-            }
-          }}
-        >
-          Get Counter
-        </Button>
-        {/* New button that increments counter */}
-        <Button
-          className="counter"
-          onClick={async () => {
-            try {
-              const res = await fetch('/api/counter', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ amount: 1 }),
-              })
-              const data = await res.json()
-              setCounter(data.counter)
-            } catch (e) {
-              console.error(e)
-              setCounter(0)
-            }
-          }}
-        >
-          Increment Counter
-        </Button>
-        {/* Show the message returned from the backend */}
-        {counter !== undefined && <p>Counter: {counter}</p>}
+        <Counters
+          localCount={localCount}
+          savedCount={savedCount}
+          savedError={savedError}
+          onLocalClick={() => handleButtonClick()}
+          onIncrementSaved={() => void incrementSaved()}
+          onRefreshSaved={() => void refreshSaved()}
+        />
       </section>
         <section id="chat-ui">
           <div>

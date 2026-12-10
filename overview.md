@@ -45,16 +45,12 @@ npm run dev
 
 ## Two counters
 
-These do not share state.
+These do not share state. Each control changes only its own counter.
 
 | Counter | Where it lives | What changes it |
 | --- | --- | --- |
-| Local UI count | `useState` in `React/src/App.tsx` | "Count is N" button, and chat actions of type `CLICK_BUTTON` |
-| Redis counter | key `my_counter` | `GET`/`POST /api/counter`, GraphQL `counter` / `incrementCounter` |
-
-The "Count is N" label and the "Counter: N" paragraph both render the same React state. "Get Counter" and "Increment Counter" replace that React state with the Redis value, so a Redis read overwrites whatever the local button or the chat action had set.
-
-Chat tool calls never write Redis. They only call `handleButtonClick`, which adds to the React state.
+| Local count | `useState` in `React/src/App.tsx` | "Local count is N", and chat actions of type `CLICK_BUTTON` |
+| Saved counter | Redis key `my_counter` | "Increment saved" and "Refresh saved", chat tools `get_saved_counter` and `increment_saved_counter`, GraphQL `counter` / `incrementCounter` |
 
 ## Request flow
 
@@ -67,9 +63,11 @@ flowchart LR
 
   UI -->|"POST /chat"| API
   API --> LLM
-  LLM -->|"tool click_counter_button"| API
-  API -->|"{ reply, actions }"| UI
-  UI -->|"CLICK_BUTTON adds to local useState"| UI
+  LLM -->|"tool calls"| API
+  API -->|"get or increment"| Redis
+  API -->|"tool result"| LLM
+  API -->|"{ reply, actions, savedCounter? }"| UI
+  UI -->|"CLICK_BUTTON adds to the local count"| UI
 
   UI -->|"GET/POST /api/counter"| API
   API --> Redis
@@ -82,11 +80,17 @@ The Vite dev server proxies `/api` and `/chat` to `http://localhost:8000` (`Reac
 
 `POST /chat` body: `{ "messages": [{ "role": "user" | "assistant", "content": string }] }`. The last message must be a non-empty user turn. The frontend sends the successful transcript plus the new draft, and leaves error rows out of the payload.
 
-Response: `{ "reply": string, "actions": [...] }`. An action is `{ "type": "CLICK_BUTTON", "times": number }` or `{ "type": "ERROR", "message": string }`.
+Response: `{ "reply": string, "actions": [...], "savedCounter"?: number }`. An action is `{ "type": "CLICK_BUTTON", "times": number }` or `{ "type": "ERROR", "message": string }`. `savedCounter` is present only after a saved-counter tool succeeds, including when the value is `0`.
 
-The only tool registered with Ollama is `click_counter_button` with a required integer `times`. Arguments may be a JSON object or a JSON string. A valid call appends `CLICK_BUTTON` and replaces the reply text with `Clicking the button N time(s).` A missing, non-integer, or unreadable `times`, and any other tool name, appends an `ERROR` action and does not click.
+Tools live in `backend/registry.py`. `POST /chat` sends `tool_schemas()` to Ollama. A tool call is dispatched by name.
 
-The frontend applies `CLICK_BUTTON` before appending the user and assistant rows. `ERROR` actions are extra transcript rows. A failed `/chat` or network error appends one error row and leaves the draft in the input. Empty input is ignored.
+| Tool | Where it runs | Result |
+| --- | --- | --- |
+| `click_counter_button` | Browser, via `CLICK_BUTTON` | Required integer `times` of 0 or more. The reply becomes `Clicking the button N time(s).` A bad payload is an `ERROR` action and does not click. |
+| `get_saved_counter` | Server, `counter.get_counter` | The tool result goes back to the model, which writes the final reply. |
+| `increment_saved_counter` | Server, `counter.increment_counter` | Required integer `amount`. The new value is sent back to the model. |
+
+Arguments may be a JSON object or a JSON string. Data-tool failures become an `ERROR` action and a tool result, so the model can explain them. The client applies only `CLICK_BUTTON`, through `React/src/uiActions.ts`. `ERROR` actions are extra transcript rows. A failed `/chat` or network error appends one error row and leaves the draft in the input. Empty input is ignored.
 
 ## Backend
 
@@ -94,7 +98,7 @@ Entry point: `backend/main.py`. `backend/requirements.txt` pins FastAPI, Strawbe
 
 | Route | Behavior |
 | --- | --- |
-| `POST /chat` | Ollama chat with the click tool. Returns reply text plus UI actions. |
+| `POST /chat` | Ollama chat. Tools come from `registry.py`. Data tools run before the final reply. |
 | `GET /api/counter` | Reads Redis through `counter.get_counter()`. |
 | `POST /api/counter` | Body `{ "amount": number }`, default `1`. `INCRBY` via `counter.increment_counter`. |
 | `GET /api/hello` | `{ "message": "hello world" }`. Nothing in the UI calls this. |
@@ -120,6 +124,8 @@ Vite + React 18 + TypeScript. App code is under `React/src/`. Tailwind is listed
 | `React/src/App.tsx` | The whole product UI: hero, three counter buttons, chat, Vite template docs/social links. Chat posts the transcript to `/chat` and renders `ChatTranscript`. |
 | `React/src/hui/Button.tsx` | App button. Forwards `children`, `onClick`, `type`, `disabled`, `className`, `style` to `<button>`. Default export. |
 | `React/src/hui/ChatTranscript.tsx` | Renders chat rows. An `error` row is an alert. Stories cover empty, a conversation, and a failure. |
+| `React/src/hui/Counters.tsx` | Local count and saved counter, with separate buttons. Stories cover a loaded pair, the waiting value, and a saved-counter failure. |
+| `React/src/uiActions.ts` | Maps `CLICK_BUTTON` onto the local click handler. Data tools are not handled here. |
 | `React/src/hui/index.ts` | Re-exports that button. Comment points at `npm run storybook`. |
 | `React/src/App.css`, `index.css` | Layout and theme tokens for the Vite starter shell. |
 | `React/vite.config.ts` | React plugin and the unused `/api` proxy. |
@@ -152,8 +158,8 @@ UI changes in this repo are expected to follow `AGENTS.md`: look up existing com
 
 ## Editing notes
 
-- Add a new UI action by defining an Ollama tool in `backend/main.py`, mapping it to an `actions[]` entry, and handling that `action.type` inside `sendMessage` in `App.tsx`. A bad tool payload returns an `ERROR` action. Keep using the existing click handlers; the model does not touch the DOM.
-- Counter persistence belongs in Redis (`counter.py` for REST, `schema.py` for GraphQL). Local clicks and chat clicks stay in React state unless you deliberately connect them.
+- Add a tool by appending an entry to `ACTIONS` in `backend/registry.py`. UI actions return an `actions[]` entry and a handler in `React/src/uiActions.ts`. Data actions run in the registry and return text for the model. A bad payload returns an `ERROR` action. The model does not touch the DOM.
+- The local count and the saved Redis counter stay separate. Local clicks and `CLICK_BUTTON` change only React state. Saved reads and increments go through `counter.py`. GraphQL still opens its own Redis client.
 - REST and GraphQL each construct their own Redis client. Change host, port, db, or key in both places if those should stay aligned.
 - New visible components belong in `React/src/` (the `hui/` button is the in-app primitive). Storybook examples in `src/stories/` are a separate kit.
 - Do not treat `python/` as application code.

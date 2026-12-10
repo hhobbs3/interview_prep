@@ -1,8 +1,18 @@
 import redis
 import time
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
-# Connect to the local Redis instance that the compose file exposes on port 6379
-client = redis.Redis(host="127.0.0.1", port=6379, db=0)
+# Connect to the local Redis instance that the compose file exposes on port 6379.
+# One attempt, so a down server fails the request instead of hanging the chat.
+client = redis.Redis(
+    host="127.0.0.1",
+    port=6379,
+    db=0,
+    socket_connect_timeout=2,
+    socket_timeout=2,
+    retry=Retry(NoBackoff(), 1),
+)
 
 def increment_counter(key="my_counter", amount=1):
     """
