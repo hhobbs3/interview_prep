@@ -269,10 +269,26 @@ def minDistance2(word1, word2):
                 table[r][c] = 1 + min(delete, insert, replace)
     return table[-1][-1]
 
+
+def twoSumx(nums: list[int], target: int) -> list[int]:
+        nums_index = [(v, i) for i, v in enumerate(nums)]
+        INDEX = 1
+        VAL = 0
+        nums_index = sorted(nums_index)
+        l = 0
+        r = len(nums) - 1
+        while l != r:
+            if nums_index[l][VAL] + nums_index[r][VAL] < target:
+                l += 1
+            elif nums_index[l][VAL] + nums_index[r][VAL] > target:
+                r -= 1
+            elif nums_index[l][VAL] + nums_index[r][VAL] == target:
+                return [nums_index[l][INDEX], nums_index[r][INDEX]]
+        return None
+
 def main():
     """Main function"""
-    s = minDistance2('horse', 'ros')
-    s = minDistance2('trinitrophenylmethylnitramine', 'dinitrophenylhydrazine')
+    s = twoSumx([2,7,11,15], 9)
 
     print(s)
 
