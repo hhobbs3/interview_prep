@@ -45,7 +45,6 @@ def main() -> None:
     assert fs.get('/a/b') == 2
     assert fs.create_path("/a", 1) == False
     assert fs.create_path('/a', 10) == False
-
     assert fs.get('/a/c') == -1
     fs.create_path('/a/c', 3)
     assert fs.get('/a/c') == 3
